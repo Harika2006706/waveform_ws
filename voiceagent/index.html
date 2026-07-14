@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dr. Gopu AI - Consultation</title>
+    <link rel="stylesheet" href="style.css">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet">
+</head>
+
+<body>
+    <div class="app-container">
+
+        <!-- Top Bar -->
+        <div class="top-bar">
+            <div class="top-left">
+                <div class="live-indicator"><span class="live-dot"></span> LIVE</div>
+                <div class="agent-title">Dr. Gopu AI Assistant</div>
+                <div class="call-timer" id="call-timer">00:00:00</div>
+            </div>
+            <div class="top-right">
+                <button class="lang-select-pill" id="lang-trigger-btn">
+                    <span id="current-lang-flag">🇬🇧</span> <span id="current-lang-text">English</span>
+                </button>
+                <button class="end-call-text-btn" id="top-close-btn" style="display: none;">End Call</button>
+            </div>
+        </div>
+
+        <!-- Main Center Stage: Cosmic Waveform Orb -->
+        <div class="main-stage">
+            <div class="orb-container">
+                <div id="anima-orb" class="orb idle">
+                    <div class="ring ring1"></div>
+                    <div class="ring ring2"></div>
+                    <div class="ring ring3"></div>
+                    <div class="ring ring4"></div>
+                </div>
+            </div>
+
+            <!-- Status Text -->
+            <h1 id="status-text">Standby</h1>
+            <p id="subtitle-text">Say "Hey Gopu" or click Connect to start</p>
+
+            <!-- Chat Transcript Boxes -->
+            <div class="transcript-container" id="transcript-box">
+                <div class="chat-msg user-msg" id="user-msg-box" style="display:none;">
+                    <div class="msg-sender">You</div>
+                    <div class="msg-text" id="user-msg-text"></div>
+                </div>
+                <div class="chat-msg agent-msg" id="agent-msg-box" style="display:none;">
+                    <div class="msg-sender">Dr. Gopu</div>
+                    <div class="msg-text" id="agent-msg-text"></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Bottom Controls -->
+        <div class="bottom-control-bar">
+            <button class="ctrl-btn primary-btn" id="mic-btn">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                    stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"></path>
+                    <path d="M19 10v2a7 7 0 0 1-14 0v-2"></path>
+                    <line x1="12" y1="19" x2="12" y2="22"></line>
+                </svg>
+                <span id="mic-btn-text">Connect Consultation</span>
+            </button>
+            <button class="ctrl-btn end-btn" id="close-btn" style="display: none;">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                    stroke-linecap="round" stroke-linejoin="round">
+                    <path
+                        d="M10.68 13.31a16 16 0 0 0 3.41 2.6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7 2 2 0 0 1 1.72 2v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.42 19.42 0 0 1-3.33-2.67m-2.67-3.34a19.79 19.79 0 0 1-3.07-8.63A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91">
+                    </path>
+                </svg>
+                <span>End Call</span>
+            </button>
+        </div>
+
+    </div>
+
+    <!-- Language Selection Modal -->
+    <div class="language-modal-backdrop" id="language-modal" style="display: none;">
+        <div class="language-modal-box">
+            <div class="lang-modal-header">
+                <h3>Select Consultation Language</h3>
+                <p>Choose your preferred language for Dr. Gopu AI</p>
+            </div>
+            <div class="lang-modal-options">
+                <button class="lang-btn" data-lang="en">
+                    <span class="lang-flag">🇬🇧</span> English
+                </button>
+                <button class="lang-btn" data-lang="te">
+                    <span class="lang-flag">🇮🇳</span> తెలుగు
+                </button>
+                <button class="lang-btn" data-lang="hi">
+                    <span class="lang-flag">🇮🇳</span> हिंदी
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script src="script.js"></script>
+</body>
+
+</html>
