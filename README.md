@@ -7,6 +7,8 @@ This repository contains the standalone **Waveform Interface** version of Dr. Go
 - **Multilingual Support:** Live phone-style consultation in English, Telugu, and Hindi.
 - **Continuous Voice Processing:** Real-time Voice Activity Detection (VAD) and automatic speech turn-taking.
 - **Instant Wake Word:** Wakes up automatically when you say *"Hey Gopu"*.
+- **Barge-In Interruption:** Press **Spacebar** or tap the **Center Circle** to interrupt Dr. Gopu instantly mid-sentence.
+- **Responsive Mobile Layout:** Fully optimized for seamless touch-screen consultations across mobile phones, tablets, and desktops.
 
 ## 🛠️ Setup & Running Locally
 
