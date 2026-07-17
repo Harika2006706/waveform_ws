@@ -97,7 +97,7 @@ document.addEventListener('DOMContentLoaded', () => {
         else if (stateIndex === 3) { // Speaking
             orb.classList.add('speaking');
             if (statusText) statusText.innerText = customHeader || 'Dr. Gopu';
-            if (subtitleText) subtitleText.innerText = customSub || 'Replying...';
+            if (subtitleText) subtitleText.innerText = customSub || 'Replying... (Press Space or Tap Circle to Interrupt)';
             if (closeBtn) closeBtn.style.display = 'flex';
             if (topCloseBtn) topCloseBtn.style.display = 'inline-block';
         }
