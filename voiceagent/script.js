@@ -473,20 +473,38 @@ document.addEventListener('DOMContentLoaded', () => {
         langTriggerBtn.addEventListener('click', showLanguageModal);
     }
 
-    // Mic / Connect button click
-    if (micBtn) {
-        micBtn.addEventListener('click', () => {
-            if (!isAwakeFrontend) {
-                wakeUpAndStartConsultation();
-            } else if (stateIndex === 1) {
-                isAutoListening = false;
-                stopRecording();
-            } else {
-                isAutoListening = true;
-                startRecording();
-            }
-        });
+    // Mic / Connect button click & Interruption
+    function triggerInterruptionOrToggle() {
+        if (!isAwakeFrontend) {
+            wakeUpAndStartConsultation();
+        } else if (stateIndex === 3) {
+            // Instant barge-in interruption while Dr. Gopu is speaking!
+            stopActivePlayback();
+            isAutoListening = true;
+            setOrbState(1, "Listening...", "Interrupted! Speak your question...");
+            startRecording();
+        } else if (stateIndex === 1) {
+            isAutoListening = false;
+            stopRecording();
+        } else {
+            isAutoListening = true;
+            startRecording();
+        }
     }
+
+    if (micBtn) {
+        micBtn.addEventListener('click', triggerInterruptionOrToggle);
+    }
+    if (orb) {
+        orb.style.cursor = 'pointer';
+        orb.addEventListener('click', triggerInterruptionOrToggle);
+    }
+    document.addEventListener('keydown', (e) => {
+        if (e.code === 'Space' && e.target.tagName !== 'INPUT' && e.target.tagName !== 'TEXTAREA') {
+            e.preventDefault();
+            triggerInterruptionOrToggle();
+        }
+    });
 
     function endCall() {
         isAutoListening = false;
