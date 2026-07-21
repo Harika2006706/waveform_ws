@@ -193,21 +193,20 @@ async def chat_endpoint(audio: UploadFile = File(...), language: str = Form("en"
 
     payload = {"buffer": audio_data}
     vet_keywords = [
-        "dog:5", "cat:5", "cow:5", "goat:5", "bird:5", "eating:5", "vomiting:5",
-        "diarrhea:5", "loose diarrhea:5", "drinking water:5", "not eating:5", "yesterday:5",
-        "yesterday night:5", "fever:5", "milk production:5", "food:5", "puppy:5", "kitten:5",
-        "hey gopu:5", "Persian cat:5", "kilograms:5", "vaccinated:5", "dewormed:5",
-        "medications:5", "lethargic:5", "appetite:5", "symptoms:5", "discomfort:5"
+        "hey gopu:10", "gopu:10", "hello gopu:10", "Dr Gopu:10", 
+        "dog:2", "cat:2", "cow:2", "goat:1", "bird:2", "eating:2", "vomiting:2",
+        "diarrhea:2", "fever:2", "puppy:2", "kitten:2", "medications:2"
     ]
     
     stt_lang = agent.current_language if agent.is_awake else "en"
     
     try:
         options = PrerecordedOptions(
-            model="nova-2" if stt_lang == "en" else "general",
+            model="nova-2" if stt_lang == "en" else "nova-3",
             language=stt_lang if stt_lang in ["en", "hi", "te"] else "en",
             smart_format=True,
-            punctuate=True
+            punctuate=True,
+            keywords=vet_keywords
         )
         response = agent.dg_client.listen.rest.v("1").transcribe_file(payload, options)
         alternatives = response["results"]["channels"][0]["alternatives"]
@@ -244,7 +243,7 @@ async def chat_endpoint(audio: UploadFile = File(...), language: str = Form("en"
         
     if not agent.is_awake:
         clean_text = sentence.lower().replace(".", "").replace(",", "").replace("!", "").replace("?", "").strip()
-        wake_words = ["hey gopu", "hey gopal", "gopu", "hello gopu", "hi gopu", "namaste", "గోపు", "गोपु", "dog", "cat", "cow", "pet", "animal", "sick", "help", "hello", "hi"]
+        wake_words = ["hey gopu", "gopu", "hello gopu", "hi gopu", "గోపు", "गोपु"]
         is_wake = any(ww in clean_text for ww in wake_words)
         if is_wake:
             print(f"[Wake Word Detected]: {sentence}")
@@ -269,7 +268,7 @@ async def chat_endpoint(audio: UploadFile = File(...), language: str = Form("en"
             agent.chat_history.append({"role": "user", "content": sentence})
             try:
                 completion = agent.llm_client.chat.completions.create(
-                    model="mixtral-8x7b-32768",
+                    model="openai/gpt-oss-120b",
                     messages=agent.chat_history,
                     temperature=0.4,
                     max_tokens=500 if agent.current_language in ["te", "hi"] else 180,
@@ -278,7 +277,7 @@ async def chat_endpoint(audio: UploadFile = File(...), language: str = Form("en"
             except Exception as e_model:
                 print(f"[Primary LLM Model Error - Falling back to instant model]: {e_model}")
                 completion = agent.llm_client.chat.completions.create(
-                    model="gemma2-9b-it",
+                    model="openai/gpt-oss-20b",
                     messages=agent.chat_history,
                     temperature=0.4,
                     max_tokens=500 if agent.current_language in ["te", "hi"] else 180,
