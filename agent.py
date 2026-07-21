@@ -317,8 +317,10 @@ async def chat_endpoint(audio: UploadFile = File(...), language: str = Form("en"
     encoded_reply = urllib.parse.quote(clean_reply)
     encoded_query = urllib.parse.quote(sentence)
     
-    return Response(
-        content=audio_bytes,
+    from fastapi.responses import StreamingResponse
+    
+    return StreamingResponse(
+        io.BytesIO(audio_bytes),
         media_type="audio/mp3",
         headers={
             "X-Agent-Reply": encoded_reply,
