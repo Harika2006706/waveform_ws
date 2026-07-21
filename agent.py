@@ -268,7 +268,7 @@ async def chat_endpoint(audio: UploadFile = File(...), language: str = Form("en"
             agent.chat_history.append({"role": "user", "content": sentence})
             try:
                 completion = agent.llm_client.chat.completions.create(
-                    model="openai/gpt-oss-120b",
+                    model="llama-3.3-70b-versatile",
                     messages=agent.chat_history,
                     temperature=0.4,
                     max_tokens=500 if agent.current_language in ["te", "hi"] else 180,
@@ -277,7 +277,7 @@ async def chat_endpoint(audio: UploadFile = File(...), language: str = Form("en"
             except Exception as e_model:
                 print(f"[Primary LLM Model Error - Falling back to instant model]: {e_model}")
                 completion = agent.llm_client.chat.completions.create(
-                    model="openai/gpt-oss-20b",
+                    model="llama-3.1-8b-instant",
                     messages=agent.chat_history,
                     temperature=0.4,
                     max_tokens=500 if agent.current_language in ["te", "hi"] else 180,
