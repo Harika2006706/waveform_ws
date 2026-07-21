@@ -269,7 +269,7 @@ async def chat_endpoint(audio: UploadFile = File(...), language: str = Form("en"
             agent.chat_history.append({"role": "user", "content": sentence})
             try:
                 completion = agent.llm_client.chat.completions.create(
-                    model="llama-3.3-70b-versatile",
+                    model="llama-3.1-70b-versatile",
                     messages=agent.chat_history,
                     temperature=0.4,
                     max_tokens=500 if agent.current_language in ["te", "hi"] else 180,
