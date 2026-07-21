@@ -10,5 +10,10 @@
             "src": "/(.*)",
             "dest": "agent.py"
         }
-    ]
+    ],
+    "functions": {
+        "agent.py": {
+            "maxDuration": 60
+        }
+    }
 }

@@ -328,7 +328,8 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (userMsgText) userMsgText.textContent = queryText;
             }
 
-            const byteCharacters = atob(responseData.audio_base64);
+            const b64 = responseData.audio_base64 || "";
+            const byteCharacters = b64 ? atob(b64) : "";
             const byteNumbers = new Array(byteCharacters.length);
             for (let i = 0; i < byteCharacters.length; i++) {
                 byteNumbers[i] = byteCharacters.charCodeAt(i);
@@ -346,40 +347,59 @@ document.addEventListener('DOMContentLoaded', () => {
             if (agentMsgBox) agentMsgBox.style.display = 'block';
             if (agentMsgText) agentMsgText.textContent = "";
 
-            const audioUrl = URL.createObjectURL(audioBlobResponse);
-            currentAudio = new Audio(audioUrl);
+            if (byteArray.length > 0) {
+                const audioUrl = URL.createObjectURL(audioBlobResponse);
+                currentAudio = new Audio(audioUrl);
 
-            currentAudio.play().then(() => {
-                let duration = currentAudio.duration * 1000;
-                if (!duration || isNaN(duration) || duration === Infinity) duration = fullText.length * 60;
-                const timePerChar = duration / fullText.length;
+                currentAudio.play().then(() => {
+                    let duration = currentAudio.duration * 1000;
+                    if (!duration || isNaN(duration) || duration === Infinity) duration = fullText.length * 60;
+                    const timePerChar = duration / fullText.length;
+                    let charIndex = 0;
+
+                    currentTypeWriter = setInterval(() => {
+                        if (!currentAudio) { clearInterval(currentTypeWriter); currentTypeWriter = null; return; }
+                        if (charIndex < fullText.length) {
+                            if (agentMsgText) agentMsgText.textContent += fullText.charAt(charIndex);
+                            charIndex++;
+                        } else {
+                            clearInterval(currentTypeWriter); currentTypeWriter = null;
+                        }
+                    }, timePerChar);
+
+                    currentAudio.onended = () => {
+                        stopActivePlayback();
+                        if (agentMsgText) agentMsgText.textContent = fullText;
+                        URL.revokeObjectURL(audioUrl);
+                        setOrbState(1, "Listening...", "Your turn to speak...");
+                        if (isAutoListening) {
+                            setTimeout(() => startRecording(), 300);
+                        }
+                    };
+                }).catch(() => {
+                    stopActivePlayback();
+                    if (agentMsgText) agentMsgText.textContent = fullText;
+                    setTimeout(() => {
+                        setOrbState(1, "Listening...", "Your turn to speak...");
+                        if (isAutoListening) setTimeout(() => startRecording(), 300);
+                    }, 1000);
+                });
+            } else {
+                const simDuration = Math.max(2000, fullText.length * 60);
                 let charIndex = 0;
-
                 currentTypeWriter = setInterval(() => {
-                    if (!currentAudio) { clearInterval(currentTypeWriter); currentTypeWriter = null; return; }
                     if (charIndex < fullText.length) {
                         if (agentMsgText) agentMsgText.textContent += fullText.charAt(charIndex);
                         charIndex++;
                     } else {
                         clearInterval(currentTypeWriter); currentTypeWriter = null;
+                        setTimeout(() => {
+                            setOrbState(1, "Listening...", "Your turn to speak...");
+                            if (isAutoListening) setTimeout(() => startRecording(), 300);
+                        }, 500);
                     }
-                }, timePerChar);
-
-                currentAudio.onended = () => {
-                    stopActivePlayback();
-                    if (agentMsgText) agentMsgText.textContent = fullText;
-                    URL.revokeObjectURL(audioUrl);
-                    setOrbState(1, "Listening...", "Your turn to speak...");
-                    if (isAutoListening) {
-                        setTimeout(() => startRecording(), 300);
-                    }
-                };
-            }).catch(() => {
-                stopActivePlayback();
-                if (agentMsgText) agentMsgText.textContent = fullText;
-                setOrbState(1);
-                if (isAutoListening) setTimeout(() => startRecording(), 300);
-            });
+                }, simDuration / Math.max(1, fullText.length));
+            }
 
         } catch (error) {
             console.error("Error sending audio to backend:", error);

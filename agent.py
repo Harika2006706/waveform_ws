@@ -267,6 +267,8 @@ async def chat_endpoint(audio: UploadFile = File(...), language: str = Form("en"
         t_llm_start = time.time()
         try:
             agent.chat_history.append({"role": "user", "content": sentence})
+            if len(agent.chat_history) > 11:
+                agent.chat_history = [agent.chat_history[0]] + agent.chat_history[-10:]
             try:
                 completion = agent.llm_client.chat.completions.create(
                     model="llama-3.3-70b-versatile",
@@ -308,15 +310,19 @@ async def chat_endpoint(audio: UploadFile = File(...), language: str = Form("en"
     voice = tts_voices.get(agent.current_language, "en-IN-NeerjaNeural")
     communicate = edge_tts.Communicate(clean_reply, voice, rate="+15%")
     audio_bytes = b""
-    async for chunk in communicate.stream():
-        if chunk["type"] == "audio":
-            audio_bytes += chunk["data"]
+    try:
+        async for chunk in communicate.stream():
+            if chunk["type"] == "audio":
+                audio_bytes += chunk["data"]
+    except Exception as e_tts:
+        print(f"TTS Error: {e_tts}")
+        audio_bytes = b""
             
     t_end = time.time()
     print(f"[Latency Benchmark] STT: {(t_stt_end - t_start):.2f}s | LLM: {llm_lat:.2f}s | TTS: {(t_end - t_tts_start):.2f}s | Total Turnaround: {(t_end - t_start):.2f}s\n")
             
     import base64
-    audio_b64 = base64.b64encode(audio_bytes).decode('utf-8')
+    audio_b64 = base64.b64encode(audio_bytes).decode('utf-8') if audio_bytes else ""
     
     return {
         "audio_base64": audio_b64,
