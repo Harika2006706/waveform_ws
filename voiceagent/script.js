@@ -319,18 +319,22 @@ document.addEventListener('DOMContentLoaded', () => {
 
             stopActivePlayback();
 
-            const replyTextEncoded = response.headers.get("X-Agent-Reply");
-            const fullText = replyTextEncoded ? decodeURIComponent(replyTextEncoded) : "";
-            
-            const queryTextEncoded = response.headers.get("X-User-Query");
-            const queryText = queryTextEncoded ? decodeURIComponent(queryTextEncoded) : "";
+            const responseData = await response.json();
+            const fullText = responseData.reply_text || "";
+            const queryText = responseData.query_text || "";
 
             if (isAwakeFrontend && queryText) {
                 if (userMsgBox) userMsgBox.style.display = 'block';
                 if (userMsgText) userMsgText.textContent = queryText;
             }
 
-            const audioBlobResponse = await response.blob();
+            const byteCharacters = atob(responseData.audio_base64);
+            const byteNumbers = new Array(byteCharacters.length);
+            for (let i = 0; i < byteCharacters.length; i++) {
+                byteNumbers[i] = byteCharacters.charCodeAt(i);
+            }
+            const byteArray = new Uint8Array(byteNumbers);
+            const audioBlobResponse = new Blob([byteArray], {type: 'audio/mp3'});
 
             if (!isAwakeFrontend) {
                 setOrbState(0);

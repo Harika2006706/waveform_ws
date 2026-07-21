@@ -314,19 +314,14 @@ async def chat_endpoint(audio: UploadFile = File(...), language: str = Form("en"
     t_end = time.time()
     print(f"[Latency Benchmark] STT: {(t_stt_end - t_start):.2f}s | LLM: {llm_lat:.2f}s | TTS: {(t_end - t_tts_start):.2f}s | Total Turnaround: {(t_end - t_start):.2f}s\n")
             
-    encoded_reply = urllib.parse.quote(clean_reply)
-    encoded_query = urllib.parse.quote(sentence)
+    import base64
+    audio_b64 = base64.b64encode(audio_bytes).decode('utf-8')
     
-    from fastapi.responses import StreamingResponse
-    
-    return StreamingResponse(
-        io.BytesIO(audio_bytes),
-        media_type="audio/mp3",
-        headers={
-            "X-Agent-Reply": encoded_reply,
-            "X-User-Query": encoded_query
-        }
-    )
+    return {
+        "audio_base64": audio_b64,
+        "reply_text": clean_reply,
+        "query_text": sentence
+    }
 
 @app.post("/api/endcall")
 async def endcall_endpoint():
