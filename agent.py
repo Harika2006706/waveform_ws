@@ -173,12 +173,13 @@ async def start_session(language: str = Form("en")):
         if chunk["type"] == "audio":
             audio_bytes += chunk["data"]
             
-    encoded_reply = urllib.parse.quote(reply_text)
-    return Response(
-        content=audio_bytes,
-        media_type="audio/mp3",
-        headers={"X-Agent-Reply": encoded_reply}
-    )
+    import base64
+    audio_b64 = base64.b64encode(audio_bytes).decode('utf-8')
+    
+    return {
+        "audio_base64": audio_b64,
+        "reply_text": reply_text
+    }
 
 @app.post("/api/chat")
 async def chat_endpoint(audio: UploadFile = File(...), language: str = Form("en")):

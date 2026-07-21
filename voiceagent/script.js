@@ -149,8 +149,8 @@ document.addEventListener('DOMContentLoaded', () => {
                 baseline = Math.max(8, Math.min(32, baseline * 0.9 + maxPeak * 0.1));
             }
 
-            const speechThreshold = isAwakeFrontend ? Math.max(38, baseline + 16) : Math.max(24, baseline + 10);
-            const silenceThreshold = isAwakeFrontend ? Math.max(28, baseline + 8) : Math.max(16, baseline + 4);
+            const speechThreshold = isAwakeFrontend ? Math.max(45, baseline + 18) : Math.max(24, baseline + 10);
+            const silenceThreshold = isAwakeFrontend ? Math.max(38, baseline + 14) : Math.max(16, baseline + 4);
 
             if (maxPeak > speechThreshold) {
                 hasSpoken = true;
@@ -418,9 +418,16 @@ document.addEventListener('DOMContentLoaded', () => {
                     let fullText = "Hello! I am Dr. Gopu. How can I help you with your animal today?";
                     let audioBlob = null;
                     if (greetResponse.ok) {
-                        const replyTextEncoded = greetResponse.headers.get("X-Agent-Reply");
-                        if (replyTextEncoded) fullText = decodeURIComponent(replyTextEncoded);
-                        audioBlob = await greetResponse.blob();
+                        const responseData = await greetResponse.json();
+                        fullText = responseData.reply_text || fullText;
+                        
+                        const byteCharacters = atob(responseData.audio_base64);
+                        const byteNumbers = new Array(byteCharacters.length);
+                        for (let i = 0; i < byteCharacters.length; i++) {
+                            byteNumbers[i] = byteCharacters.charCodeAt(i);
+                        }
+                        const byteArray = new Uint8Array(byteNumbers);
+                        audioBlob = new Blob([byteArray], {type: 'audio/mp3'});
                     }
                     if (agentMsgBox) agentMsgBox.style.display = 'block';
                     if (agentMsgText) agentMsgText.textContent = "";
