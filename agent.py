@@ -3,33 +3,33 @@ import sys
 import io
 import re
 import time
-import urllib.parse
+import json
+import asyncio
+import base64
 import edge_tts
-from dotenv import load_dotenv
-from fastapi import FastAPI, UploadFile, File, Form
-from fastapi.staticfiles import StaticFiles
-from fastapi.responses import HTMLResponse, Response
-from pydantic import BaseModel
 import uvicorn
+from dotenv import load_dotenv
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi.staticfiles import StaticFiles
+from fastapi.responses import HTMLResponse
 from groq import Groq
-from deepgram import DeepgramClient, PrerecordedOptions
+import websockets
 
-# Load environment variables from .env file
 load_dotenv()
 DEEPGRAM_API_KEY = os.getenv("DEEPGRAM_API_KEY")
 GROQ_API_KEY = os.getenv("GROQ_API_KEY")
-
-if not DEEPGRAM_API_KEY or not GROQ_API_KEY:
-    print("CRITICAL: Missing API keys.")
-    sys.exit(1)
 
 app = FastAPI()
 
 class VetVoiceAgent:
     def __init__(self):
-        self.dg_client = DeepgramClient(DEEPGRAM_API_KEY)
         self.llm_client = Groq(api_key=GROQ_API_KEY)
+        self.is_awake = False
+        self.current_language = "en"
+        self.chat_history = []
+        self.setup_system_prompt()
         
+    def setup_system_prompt(self):
         sys_prompt = (
             "You are Dr. Gopu, an AI veterinary voice assistant helping animal owners through a live phone consultation. "
             "You support all animals including pets, livestock, and farm animals. "
@@ -133,220 +133,159 @@ class VetVoiceAgent:
 
             "Always prioritize animal safety."
         )
-        self.base_sys_prompt = sys_prompt
-        self.chat_history = [{"role": "system", "content": self.base_sys_prompt}]
-        self.is_awake = False
-        self.current_language = "en"
+        self.chat_history = [{"role": "system", "content": sys_prompt}]
 
 agent = VetVoiceAgent()
 
-@app.post("/api/greet")
-async def start_session(language: str = Form("en")):
-    agent.current_language = language
-    agent.is_awake = True
+
+async def text_to_speech_stream(websocket: WebSocket, text: str, language: str, is_sleep: bool = False):
+    clean_text = text.replace("*", "").replace("#", "")
+    voices = {"en": "en-IN-NeerjaNeural", "te": "te-IN-ShrutiNeural", "hi": "hi-IN-SwaraNeural"}
+    voice = voices.get(language, "en-IN-NeerjaNeural")
     
-    lang_names = {"en": "English", "te": "Telugu", "hi": "Hindi"}
-    lang_name = lang_names.get(language, "English")
-    
-    lang_instruction = f"Always reply in the selected user language ({lang_name}). Maintain the same language throughout the conversation. Use natural spoken language, not direct translation."
-    full_sys = agent.base_sys_prompt + " " + lang_instruction
-    agent.chat_history = [{"role": "system", "content": full_sys}]
-    
-    greetings = {
-        "en": "Hello! I’m Gopu, your veterinary assistant. How can I help you today?",
-        "te": "నమస్తే! నేను గోపు, మీ పశువైద్య సహాయకుడిని. ఈరోజు నేను మీకు ఎలా సహాయపడగలను?",
-        "hi": "नमस्ते! मैं गोपु हूँ, आपका पशु चिकित्सा सहायक। आज मैं आपकी कैसे मदद कर सकता हूँ?"
-    }
-    reply_text = greetings.get(language, greetings["en"])
-    agent.chat_history.append({"role": "assistant", "content": reply_text})
-    
-    print(f"\n[Agent Session Started - {lang_name}]: {reply_text}")
-    
-    tts_voices = {
-        "en": "en-IN-NeerjaNeural",
-        "te": "te-IN-ShrutiNeural",
-        "hi": "hi-IN-SwaraNeural"
-    }
-    voice = tts_voices.get(language, "en-IN-NeerjaNeural")
-    communicate = edge_tts.Communicate(reply_text, voice, rate="+12%")
+    communicate = edge_tts.Communicate(clean_text, voice, rate="+12%")
     audio_bytes = b""
     async for chunk in communicate.stream():
         if chunk["type"] == "audio":
             audio_bytes += chunk["data"]
-            
-    import base64
+            # To reduce latency, we could send chunk["data"] here immediately, 
+            # but for simplicity we will send the full TTS byte array in one WebSocket frame
+    
     audio_b64 = base64.b64encode(audio_bytes).decode('utf-8')
+    await websocket.send_text(json.dumps({"type": "audio", "audio": audio_b64, "text": text, "is_sleep": is_sleep}))
+
+@app.websocket("/ws")
+async def websocket_endpoint(websocket: WebSocket, lang: str = "en"):
+    await websocket.accept()
     
-    return {
-        "audio_base64": audio_b64,
-        "reply_text": reply_text
+    agent.current_language = lang
+    agent.is_awake = True
+    
+    # Send initial greeting
+    greetings = {
+        "en": "Hello! I am Dr. Gopu. How can I help your animal today?",
+        "te": "నమస్కారం! నేను డాక్టర్ గోపు. ఈ రోజు మీ జంతువుకు నేను ఎలా సహాయం చేయగలను?",
+        "hi": "नमस्ते! मैं डॉक्टर गोपु हूँ। आज मैं आपके जानवर की कैसे मदद कर सकता हूँ?"
     }
-
-class ChatRequest(BaseModel):
-    audio: str
-    language: str
-
-@app.post("/api/chat")
-async def chat_endpoint(req: ChatRequest):
-    t_start = time.time()
-    print("\n--- New Audio Received ---")
+    await text_to_speech_stream(websocket, greetings.get(lang, greetings["en"]), lang)
     
-    import base64
-    audio_data = base64.b64decode(req.audio)
-    agent.current_language = req.language
-    
-    if len(audio_data) < 100:
-        print("[Warning] Received empty or very short audio.")
-        return Response(status_code=204)
-
-    payload = {"buffer": audio_data}
-    vet_keywords = [
-        "hey gopu:10", "gopu:10", "hello gopu:10", "Dr Gopu:10", 
-        "dog:2", "cat:2", "cow:2", "goat:1", "bird:2", "eating:2", "vomiting:2",
-        "diarrhea:2", "fever:2", "puppy:2", "kitten:2", "medications:2"
-    ]
-    
-    stt_lang = agent.current_language if agent.is_awake else "en"
+    # Connect to Deepgram Live WebSocket
+    # Use nova-3 for Indian languages if supported, else default
+    model = "nova-3" if lang in ["hi", "te"] else "nova-2"
+    dg_url = f"wss://api.deepgram.com/v1/listen?endpointing=2500&language={lang}&model={model}&keepalive=true"
+    dg_url += "&keywords=cow:3&keywords=dog:2&keywords=cat:2&keywords=eating:2&keywords=vomiting:2&keywords=diarrhea:2&keywords=fever:2"
     
     try:
-        options = PrerecordedOptions(
-            model="nova-2" if stt_lang == "en" else "nova-3",
-            language=stt_lang if stt_lang in ["en", "hi", "te"] else "en",
-            smart_format=True,
-            punctuate=True,
-            keywords=vet_keywords
-        )
-        response = agent.dg_client.listen.rest.v("1").transcribe_file(payload, options)
-        alternatives = response["results"]["channels"][0]["alternatives"]
-        sentence = alternatives[0]["transcript"] if alternatives else ""
-    except Exception as e_dg:
-        print(f"[Deepgram STT Error - Falling back to Whisper]: {e_dg}")
-        try:
-            audio_io = io.BytesIO(audio_data)
-            audio_io.name = "recording.webm"
-            prompts = {
-                "te": "ఆవు, గేదె, కుక్క, పిల్లి, పశువు, జ్వరం, కొంచెం జ్వరం, నెమరు వేయడం, మేత తినడం లేదు, నీళ్ళు తాగడం, వాంతులు, విరేచనాలు, డాక్టర్ గోపు",
-                "hi": "कुत्ता, बिल्ली, गाय, भैंस, बकरी, उल्टी, दस्त, बुखार, थोड़ा बुखार, जुगाली करना, खाना नहीं खा रहा, पानी, डॉक्टर गोपु",
-                "en": "Veterinary consultation: dog, cat, cow, buffalo, goat, bird, diarrhea, loose motions, vomiting, appetite, drinking water, mild fever, lethargic, vaccinated, dewormed, Dr. Gopu"
-            }
-            transcription = agent.llm_client.audio.transcriptions.create(
-                file=(audio_io.name, audio_io.read()),
-                model="whisper-large-v3",
-                language=stt_lang if stt_lang in ["en", "hi", "te"] else "en",
-                prompt=prompts.get(stt_lang, prompts["en"]),
-                response_format="json"
-            )
-            sentence = transcription.text
-        except Exception as e_whisper:
-            print(f"[Backup Whisper STT Error]: {e_whisper}")
-            sentence = ""
-    
-    # Filter out common Whisper noise hallucinations
-    hallucinations = ["thanks for watching", "thank you", "subscribe", "sous-titres", "amara.org", "please subscribe"]
-    if any(h in sentence.lower() for h in hallucinations) or len(sentence.strip()) < 2:
-        return Response(status_code=204)
-
-    t_stt_end = time.time()
-    print(f"[Heard]: {sentence} (STT Latency: {t_stt_end - t_start:.2f}s)")
-        
-    if not agent.is_awake:
-        clean_text = sentence.lower().replace(".", "").replace(",", "").replace("!", "").replace("?", "").strip()
-        wake_words = ["hey gopu", "gopu", "hello gopu", "hi gopu", "గోపు", "गोपु"]
-        is_wake = any(ww in clean_text for ww in wake_words)
-        if is_wake:
-            print(f"[Wake Word Detected]: {sentence}")
-            return {"wake_word_detected": True, "query_text": sentence}
-        else:
-            return {"wake_word_detected": False, "query_text": sentence}
-        
-    clean_text = sentence.lower().replace(".", "").replace(",", "").replace("!", "").replace("?", "").strip()
-    exact_bye = ["go to sleep", "stop listening", "ok bye", "okay bye", "bye", "goodbye", "thank you", "బై", "ధన్యవాదాలు", "धन्यवाद", "अलविदा"]
-    
-    if clean_text in exact_bye:
-        farewells = {
-            "en": "Okay, take care of your pet. If you need any help, don’t hesitate to call me. Take care, bye.",
-            "te": "సరే, మీ పెంపుడు జంతువును జాగ్రత్తగా చూసుకోండి. మీకు ఏవైనా సహాయం కావాలంటే నాకు కాల్ చేయండి. జాగ్రత్త, బై.",
-            "hi": "ठीक है, अपने पालतू जानवर का ख्याल रखें। अगर आपको कोई मदद चाहिए तो मुझे कॉल करें। ख्याल रखना, अलविदा।"
-        }
-        reply_text = farewells.get(agent.current_language, farewells["en"])
-        agent.is_awake = False
-    else:
-        t_llm_start = time.time()
-        try:
-            agent.chat_history.append({"role": "user", "content": sentence})
-            if len(agent.chat_history) > 11:
-                agent.chat_history = [agent.chat_history[0]] + agent.chat_history[-10:]
-            try:
-                completion = agent.llm_client.chat.completions.create(
-                    model="llama-3.3-70b-versatile",
-                    messages=agent.chat_history,
-                    temperature=0.4,
-                    max_tokens=500 if agent.current_language in ["te", "hi"] else 180,
-                    frequency_penalty=0.5,
-                )
-            except Exception as e_model:
-                print(f"[Primary LLM Model Error - Falling back to instant model]: {e_model}")
-                completion = agent.llm_client.chat.completions.create(
-                    model="llama-3.1-8b-instant",
-                    messages=agent.chat_history,
-                    temperature=0.4,
-                    max_tokens=500 if agent.current_language in ["te", "hi"] else 180,
-                    frequency_penalty=0.5,
-                )
-            reply_text = completion.choices[0].message.content.strip()
-            if reply_text and reply_text[-1] not in [".", "!", "?", "।"]:
-                last_punct = max(reply_text.rfind("."), reply_text.rfind("!"), reply_text.rfind("?"), reply_text.rfind("।"))
-                if last_punct > 10:
-                    reply_text = reply_text[:last_punct+1]
-            agent.chat_history.append({"role": "assistant", "content": reply_text})
-        except Exception as e:
-            print(f"LLM Error: {e}")
-            reply_text = "I'm sorry, I'm having trouble thinking right now."
-
-    t_llm_end = time.time()
-    llm_lat = (t_llm_end - t_llm_start) if 't_llm_start' in locals() else 0.0
-    print(f"\n[Agent]: {reply_text} (LLM Latency: {llm_lat:.2f}s)")
-    clean_reply = reply_text.replace("*", "").replace("#", "")
-    
-    tts_voices = {
-        "en": "en-IN-NeerjaNeural",
-        "te": "te-IN-ShrutiNeural",
-        "hi": "hi-IN-SwaraNeural"
-    }
-    t_tts_start = time.time()
-    voice = tts_voices.get(agent.current_language, "en-IN-NeerjaNeural")
-    communicate = edge_tts.Communicate(clean_reply, voice, rate="+15%")
-    audio_bytes = b""
-    try:
-        async for chunk in communicate.stream():
-            if chunk["type"] == "audio":
-                audio_bytes += chunk["data"]
-    except Exception as e_tts:
-        print(f"TTS Error: {e_tts}")
-        audio_bytes = b""
+        async with websockets.connect(
+            dg_url, additional_headers={"Authorization": f"Token {DEEPGRAM_API_KEY}"}
+        ) as dg_socket:
             
-    t_end = time.time()
-    print(f"[Latency Benchmark] STT: {(t_stt_end - t_start):.2f}s | LLM: {llm_lat:.2f}s | TTS: {(t_end - t_tts_start):.2f}s | Total Turnaround: {(t_end - t_start):.2f}s\n")
+            async def receive_from_frontend():
+                try:
+                    while True:
+                        data = await websocket.receive()
+                        if "bytes" in data:
+                            # Forward raw audio chunk to Deepgram
+                            if data["bytes"]:
+                                await dg_socket.send(data["bytes"])
+                        elif "text" in data:
+                            # Parse text commands from frontend
+                            pass
+                            
+                except WebSocketDisconnect:
+                    print("Frontend disconnected.")
+                except Exception as e:
+                    print(f"Frontend receive error: {e}")
+
+            async def receive_from_deepgram():
+                try:
+                    while True:
+                        dg_msg = await dg_socket.recv()
+                        dg_data = json.loads(dg_msg)
+                        
+                        if dg_data.get("is_final"):
+                            alts = dg_data["channel"]["alternatives"]
+                            transcript = alts[0]["transcript"] if alts else ""
+                            if len(transcript.strip()) > 2:
+                                print(f"[Heard]: {transcript}")
+                                
+                                clean_text = transcript.lower().strip()
+                                
+                                # Filter out common STT noise hallucinations
+                                hallucinations = ["thanks for watching", "thank you for watching", "subscribe", "sous-titres", "amara.org", "please subscribe", "[music]", "(music)"]
+                                if any(h == clean_text or clean_text.startswith(h) for h in hallucinations) or len(clean_text) < 2:
+                                    continue
+                                exact_bye = ["bye", "goodbye", "go to sleep", "thank you", "బై", "धन्यवाद"]
+                                if any(b in clean_text for b in exact_bye):
+                                    agent.is_awake = False
+                                    bye_msg = "Okay, take care of your pet. Goodbye."
+                                    print(f"\n[AI Reply]: {bye_msg}\n")
+                                    await text_to_speech_stream(websocket, bye_msg, agent.current_language, is_sleep=True)
+                                    continue
+                                    
+                                if not agent.is_awake:
+                                    # Wait for wake word
+                                    wake_words = ["gopu", "hey gopu", "hi gopu", "గోపు", "गोपु"]
+                                    if any(w in clean_text for w in wake_words):
+                                        agent.is_awake = True
+                                        await websocket.send_text(json.dumps({
+                                            "type": "wake_word_detected", 
+                                            "text": transcript
+                                        }))
+                                else:
+                                    # Send user text to frontend to display
+                                    await websocket.send_text(json.dumps({
+                                        "type": "transcript", 
+                                        "text": transcript
+                                    }))
+                                    
+                                    # Send to Groq for processing
+                                    try:
+                                        agent.chat_history.append({"role": "user", "content": transcript})
+                                        
+                                        # Force the exact language and sentence length
+                                        lang_names = {"en": "ENGLISH", "te": "TELUGU", "hi": "HINDI"}
+                                        forced_lang = lang_names.get(agent.current_language, "ENGLISH")
+                                        
+                                        messages_to_send = agent.chat_history[-10:]
+                                        dynamic_rule = f"CRITICAL RULE: YOU MUST REPLY EXCLUSIVELY IN {forced_lang}. KEEP YOUR REPLY VERY SHORT (1-3 SENTENCES MAX). ALWAYS SPEAK WITH WARMTH. PROVIDE ACTIONABLE ADVICE AND HOME REMEDIES. DO NOT ASK MORE THAN ONE QUESTION. DO NOT JUST SAY 'CONSULT A VET' WITHOUT GIVING ADVICE FIRST."
+                                        messages_to_send.insert(1, {"role": "system", "content": dynamic_rule})
+                                        
+                                        completion = agent.llm_client.chat.completions.create(
+                                            model="llama-3.1-8b-instant",
+                                            messages=messages_to_send,
+                                            max_tokens=300,
+                                            temperature=0.4
+                                        )
+                                        reply_text = completion.choices[0].message.content
+                                        agent.chat_history.append({"role": "assistant", "content": reply_text})
+                                        
+                                        print(f"\n[AI Reply]: {reply_text}\n")
+                                        
+                                        await text_to_speech_stream(websocket, reply_text, agent.current_language)
+                                    except Exception as ai_err:
+                                        print(f"AI Processing Error: {ai_err}")
+                                        await text_to_speech_stream(websocket, "I am having trouble connecting to my brain. Please try again.", agent.current_language)
+                                    
+                except Exception as e:
+                    print(f"Deepgram receive error: {e}")
+
+            async def keep_alive():
+                try:
+                    while True:
+                        await asyncio.sleep(8)
+                        await dg_socket.send(json.dumps({"type": "KeepAlive"}))
+                except Exception:
+                    pass
+
+            await asyncio.gather(receive_from_frontend(), receive_from_deepgram(), keep_alive())
             
-    import base64
-    audio_b64 = base64.b64encode(audio_bytes).decode('utf-8') if audio_bytes else ""
-    
-    return {
-        "audio_base64": audio_b64,
-        "reply_text": clean_reply,
-        "query_text": sentence
-    }
+    except Exception as e:
+        print(f"Deepgram connection failed: {e}")
 
-@app.post("/api/endcall")
-async def endcall_endpoint():
-    agent.is_awake = False
-    agent.chat_history = [{"role": "system", "content": agent.chat_history[0]["content"]}]
-    print("\n[Agent]: Reset to idle stage.")
-    return {"status": "ended"}
-
-# Serve frontend static files at the root (must be after all other routes)
+# Serve static files last so it doesn't intercept other routes
 app.mount("/", StaticFiles(directory="voiceagent", html=True), name="static")
 
 if __name__ == "__main__":
-    print("Starting Waveform Voice Agent Server on http://localhost:8080")
-    uvicorn.run(app, host="0.0.0.0", port=8080)
+    print("Starting WebSocket Server on http://localhost:8080")
+    uvicorn.run("agent:app", host="0.0.0.0", port=8080, reload=True)
