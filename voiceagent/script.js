@@ -34,6 +34,7 @@ document.addEventListener('DOMContentLoaded', () => {
     let isAutoListening = false;
     let hasSpoken = false;
     let maxRecordTimer = null;
+    let currentRequestId = 0;
 
     function stopActivePlayback() {
         if (currentAudio) {
@@ -135,6 +136,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!analyser) return;
         const dataArray = new Uint8Array(analyser.frequencyBinCount);
         let baseline = 15;
+        let consecutiveSpeechFrames = 0;
 
         volumeInterval = setInterval(() => {
             if (!mediaRecorder || mediaRecorder.state !== 'recording') return;
@@ -153,15 +155,21 @@ document.addEventListener('DOMContentLoaded', () => {
             const silenceThreshold = isAwakeFrontend ? Math.max(38, baseline + 14) : Math.max(16, baseline + 4);
 
             if (maxPeak > speechThreshold) {
-                hasSpoken = true;
-                if (subtitleText && isAwakeFrontend && stateIndex === 1) subtitleText.textContent = "Detecting voice...";
-                if (silenceTimer) { clearTimeout(silenceTimer); silenceTimer = null; }
-            } else if (hasSpoken && maxPeak <= silenceThreshold) {
-                if (!silenceTimer) {
-                    const silenceWait = isAwakeFrontend ? 900 : 600;
-                    silenceTimer = setTimeout(() => {
-                        stopRecording();
-                    }, silenceWait);
+                consecutiveSpeechFrames++;
+                if (consecutiveSpeechFrames > 2) {
+                    hasSpoken = true;
+                    if (subtitleText && isAwakeFrontend && stateIndex === 1) subtitleText.textContent = "Detecting voice...";
+                    if (silenceTimer) { clearTimeout(silenceTimer); silenceTimer = null; }
+                }
+            } else {
+                consecutiveSpeechFrames = 0;
+                if (hasSpoken && maxPeak <= silenceThreshold) {
+                    if (!silenceTimer) {
+                        const silenceWait = isAwakeFrontend ? 900 : 600;
+                        silenceTimer = setTimeout(() => {
+                            stopRecording();
+                        }, silenceWait);
+                    }
                 }
             }
         }, 80);
@@ -285,15 +293,21 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     async function sendAudioToBackend(audioBlob) {
-        try {
-            const formData = new FormData();
-            formData.append("audio", audioBlob, "recording.webm");
-            formData.append("language", selectedLanguage);
+        currentRequestId++;
+        const myRequestId = currentRequestId;
 
-            const response = await fetch('/api/chat', {
-                method: 'POST',
-                body: formData
-            });
+        const reader = new FileReader();
+        reader.readAsDataURL(audioBlob);
+        reader.onloadend = async () => {
+            try {
+                const base64Audio = reader.result.split(',')[1];
+                const response = await fetch('/api/chat', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ audio: base64Audio, language: selectedLanguage })
+                });
+
+                if (myRequestId !== currentRequestId) return;
 
             if (response.status === 204) {
                 if (isAwakeFrontend) {
@@ -308,18 +322,19 @@ document.addEventListener('DOMContentLoaded', () => {
                 return;
             }
 
-            if (response.headers.get("X-Wake-Word-Detected") === "true") {
-                wakeUpAndStartConsultation();
-                return;
-            }
-
             if (!response.ok) {
                 throw new Error(`Server returned ${response.status}`);
             }
 
+            const responseData = await response.json();
+
+            if (responseData.wake_word_detected) {
+                wakeUpAndStartConsultation(responseData.query_text);
+                return;
+            }
+
             stopActivePlayback();
 
-            const responseData = await response.json();
             const fullText = responseData.reply_text || "";
             const queryText = responseData.query_text || "";
 
@@ -338,6 +353,10 @@ document.addEventListener('DOMContentLoaded', () => {
             const audioBlobResponse = new Blob([byteArray], {type: 'audio/mp3'});
 
             if (!isAwakeFrontend) {
+                if (queryText) {
+                    if (userMsgBox) userMsgBox.style.display = 'block';
+                    if (userMsgText) userMsgText.textContent = queryText;
+                }
                 setOrbState(0);
                 if (isAutoListening) setTimeout(() => startRecording(), 300);
                 return;
@@ -410,6 +429,7 @@ document.addEventListener('DOMContentLoaded', () => {
             }
             if (isAutoListening) setTimeout(() => startRecording(), 300);
         }
+        }; // close reader.onloadend
     }
 
     // Language selection & Greet trigger
@@ -417,6 +437,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (langBtns) {
         langBtns.forEach(btn => {
             btn.addEventListener('click', async (e) => {
+                currentRequestId++;
                 selectedLanguage = e.currentTarget.getAttribute('data-lang') || 'en';
                 const langModal = document.getElementById('language-modal');
                 if (langModal) langModal.style.display = 'none';
@@ -506,6 +527,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // Mic / Connect button click & Interruption
     function triggerInterruptionOrToggle() {
+        currentRequestId++;
         if (!isAwakeFrontend) {
             wakeUpAndStartConsultation();
         } else if (stateIndex === 3) {

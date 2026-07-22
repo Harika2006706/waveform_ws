@@ -9,6 +9,7 @@ from dotenv import load_dotenv
 from fastapi import FastAPI, UploadFile, File, Form
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import HTMLResponse, Response
+from pydantic import BaseModel
 import uvicorn
 from groq import Groq
 from deepgram import DeepgramClient, PrerecordedOptions
@@ -181,12 +182,18 @@ async def start_session(language: str = Form("en")):
         "reply_text": reply_text
     }
 
+class ChatRequest(BaseModel):
+    audio: str
+    language: str
+
 @app.post("/api/chat")
-async def chat_endpoint(audio: UploadFile = File(...), language: str = Form("en")):
+async def chat_endpoint(req: ChatRequest):
     t_start = time.time()
     print("\n--- New Audio Received ---")
     
-    audio_data = await audio.read()
+    import base64
+    audio_data = base64.b64decode(req.audio)
+    agent.current_language = req.language
     
     if len(audio_data) < 100:
         print("[Warning] Received empty or very short audio.")
@@ -248,9 +255,9 @@ async def chat_endpoint(audio: UploadFile = File(...), language: str = Form("en"
         is_wake = any(ww in clean_text for ww in wake_words)
         if is_wake:
             print(f"[Wake Word Detected]: {sentence}")
-            return Response(status_code=200, headers={"X-Wake-Word-Detected": "true"})
+            return {"wake_word_detected": True, "query_text": sentence}
         else:
-            return Response(status_code=204)
+            return {"wake_word_detected": False, "query_text": sentence}
         
     clean_text = sentence.lower().replace(".", "").replace(",", "").replace("!", "").replace("?", "").strip()
     exact_bye = ["go to sleep", "stop listening", "ok bye", "okay bye", "bye", "goodbye", "thank you", "బై", "ధన్యవాదాలు", "धन्यवाद", "अलविदा"]
