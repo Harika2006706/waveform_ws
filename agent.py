@@ -173,7 +173,8 @@ async def websocket_endpoint(websocket: WebSocket, lang: str = "en"):
     # Use nova-3 for Indian languages if supported, else default
     model = "nova-3" if lang in ["hi", "te"] else "nova-2"
     dg_url = f"wss://api.deepgram.com/v1/listen?endpointing=4000&language={lang}&model={model}&keepalive=true"
-    dg_url += "&keywords=cow:3&keywords=dog:2&keywords=cat:2&keywords=eating:2&keywords=vomiting:2&keywords=diarrhea:2&keywords=fever:2"
+    if lang == "en":
+        dg_url += "&keywords=cow:3&keywords=dog:2&keywords=cat:2&keywords=eating:2&keywords=vomiting:2&keywords=diarrhea:2&keywords=fever:2"
     
     try:
         async with websockets.connect(
@@ -241,20 +242,23 @@ async def websocket_endpoint(websocket: WebSocket, lang: str = "en"):
                                     
                                     # Send to Groq for processing
                                     try:
-                                        agent.chat_history.append({"role": "user", "content": transcript})
-                                        
-                                        # Force the exact language and sentence length
                                         lang_names = {"en": "ENGLISH", "te": "TELUGU", "hi": "HINDI"}
                                         forced_lang = lang_names.get(agent.current_language, "ENGLISH")
                                         
+                                        # Force translation at the very end of the user message (strongest LLM anchor)
+                                        user_msg = transcript
+                                        if forced_lang != "ENGLISH":
+                                            user_msg += f"\n\n[CRITICAL: Reply ONLY in native {forced_lang} script. Do not use English.]"
+                                        agent.chat_history.append({"role": "user", "content": user_msg})
+                                        
                                         messages_to_send = agent.chat_history[-10:]
-                                        dynamic_rule = f"CRITICAL RULE: YOU MUST REPLY EXCLUSIVELY IN {forced_lang}. KEEP YOUR REPLY VERY SHORT (1-3 SENTENCES MAX). ALWAYS SPEAK WITH WARMTH. PROVIDE ACTIONABLE ADVICE AND HOME REMEDIES. DO NOT ASK MORE THAN ONE QUESTION. DO NOT JUST SAY 'CONSULT A VET' WITHOUT GIVING ADVICE FIRST."
+                                        dynamic_rule = f"KEEP YOUR REPLY VERY SHORT (1-3 SENTENCES MAX). ALWAYS SPEAK WITH WARMTH. PROVIDE ACTIONABLE ADVICE AND HOME REMEDIES. DO NOT ASK MORE THAN ONE QUESTION. DO NOT JUST SAY 'CONSULT A VET' WITHOUT GIVING ADVICE FIRST."
                                         messages_to_send.insert(1, {"role": "system", "content": dynamic_rule})
                                         
                                         completion = agent.llm_client.chat.completions.create(
-                                            model="llama-3.1-8b-instant",
+                                            model="llama-3.3-70b-versatile",
                                             messages=messages_to_send,
-                                            max_tokens=300,
+                                            max_tokens=1000,
                                             temperature=0.4
                                         )
                                         reply_text = completion.choices[0].message.content
