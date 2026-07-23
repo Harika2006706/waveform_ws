@@ -172,7 +172,7 @@ async def websocket_endpoint(websocket: WebSocket, lang: str = "en"):
     # Connect to Deepgram Live WebSocket
     # Use nova-3 for Indian languages if supported, else default
     model = "nova-3" if lang in ["hi", "te"] else "nova-2"
-    dg_url = f"wss://api.deepgram.com/v1/listen?endpointing=2500&language={lang}&model={model}&keepalive=true"
+    dg_url = f"wss://api.deepgram.com/v1/listen?endpointing=4000&language={lang}&model={model}&keepalive=true"
     dg_url += "&keywords=cow:3&keywords=dog:2&keywords=cat:2&keywords=eating:2&keywords=vomiting:2&keywords=diarrhea:2&keywords=fever:2"
     
     try:
